@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Background,
+  useViewport,
   Controls,
   MiniMap,
   ReactFlow,
@@ -14,6 +14,7 @@ import LabelNode from './nodes/LabelNode.jsx'
 import ArrowNode, { ARROW_COLORS } from './nodes/ArrowNode.jsx'
 import DrawNode from './nodes/DrawNode.jsx'
 import CodeNode from './nodes/CodeNode.jsx'
+import { createPortal } from 'react-dom'
 import { Toaster, toast } from 'sonner'
 import ChecklistNode from './nodes/ChecklistNode.jsx'
 import { looksLikeCode } from './highlight.js'
@@ -82,6 +83,22 @@ async function prepareImage(file) {
   const imgId = newImageId()
   await putImage(imgId, blob)
   return { imgId, w, h }
+}
+
+// Dot pattern: radial-gradient(var(--pattern-fg) 1px, transparent 0), kept in step with pan and zoom
+function DotGrid({ gap }) {
+  const { x, y, zoom } = useViewport()
+  const step = Math.max(gap * zoom, 12)
+  return (
+    <div
+      className="react-flow__background dot-grid"
+      style={{
+        backgroundImage: 'radial-gradient(var(--pattern-fg) 1px, transparent 0)',
+        backgroundSize: `${step}px ${step}px`,
+        backgroundPosition: `${x}px ${y}px`,
+      }}
+    />
+  )
 }
 
 function Board({ boardId }) {
@@ -365,7 +382,7 @@ function Board({ boardId }) {
         fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={24} size={1.5} />
+        <DotGrid gap={48} />
         <Controls />
         <MiniMap pannable zoomable />
       </ReactFlow>
@@ -471,20 +488,13 @@ function Tabs({ state, setState }) {
   const [editing, setEditing] = useState(null)
   const { tabs, active } = state
   const fileRef = useRef(null)
-  const infoRef = useRef(null)
   const [info, setInfo] = useState(false)
 
   useEffect(() => {
     if (!info) return
-    const close = (e) => {
-      if (e.type === 'keydown' ? e.key === 'Escape' : !infoRef.current?.contains(e.target)) setInfo(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
+    const onKey = (e) => e.key === 'Escape' && setInfo(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
   }, [info])
 
   const onOpen = async (e) => {
@@ -566,25 +576,46 @@ function Tabs({ state, setState }) {
           }} title="Save session to a file">Save file</button>
         <button onClick={() => fileRef.current.click()} title="Open a saved session file (adds its projects as new tabs)">Open file</button>
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onOpen} />
-        <div className="info" ref={infoRef}>
-          <button className="info-btn" onClick={() => setInfo((v) => !v)} aria-label="About saving" aria-expanded={info} title="About saving">
-            !
-          </button>
-          {info && (
-            <div className="info-pop" role="dialog">
-              <h3>Saving</h3>
-              <ul>
-                <li>Every change saves to your local storage, so when you refresh it won't be lost.</li>
-                <li>If you want to save your project, use <b>Save file</b> and <b>Open file</b>.</li>
-              </ul>
-              <h3>Tips</h3>
-              <ul>
-                <li>Hold <b>Ctrl</b> (or <b>Option</b> on Mac) and drag an element to duplicate it.</li>
-                <li>Or select an element and press <b>⌘C</b> then <b>⌘V</b> (Ctrl on Windows) to duplicate it.</li>
-              </ul>
-            </div>
+        <button className="info-btn" onClick={() => setInfo(true)} aria-label="About saving and tips" aria-haspopup="dialog" title="About saving and tips">
+          !
+        </button>
+        {info &&
+          createPortal(
+            <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setInfo(false)}>
+              <div className="modal" role="dialog" aria-modal="true" aria-labelledby="info-title">
+                <div className="modal-head">
+                  <h2 id="info-title">Saving &amp; tips</h2>
+                  <button className="modal-x" autoFocus onClick={() => setInfo(false)} aria-label="Close">×</button>
+                </div>
+                <section>
+                  <h3>Saving</h3>
+                  <ul>
+                    <li>Every change saves to your local storage, so when you refresh it won't be lost.</li>
+                    <li>If you want to save your project, use <b>Save file</b> and <b>Open file</b>.</li>
+                  </ul>
+                </section>
+                <section>
+                  <h3>Tips</h3>
+                  <ul>
+                    <li>Hold <kbd>Ctrl</kbd> (or <kbd>Option</kbd> on Mac) and drag an element to duplicate it.</li>
+                    <li>Or select an element and press <kbd>⌘C</kbd> then <kbd>⌘V</kbd> (Ctrl on Windows) to duplicate it.</li>
+                    <li>Double-click a note, label or code block to edit it.</li>
+                  </ul>
+                </section>
+                <section>
+                  <h3>Shortcuts</h3>
+                  <dl className="keys">
+                    <dt><kbd>V</kbd> <kbd>H</kbd></dt><dd>Select · Hand</dd>
+                    <dt><kbd>N</kbd> <kbd>T</kbd> <kbd>P</kbd> <kbd>K</kbd></dt><dd>Note · Label · Checklist · Code</dd>
+                    <dt><kbd>A</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>D</kbd></dt><dd>Arrow · Curve · Line · Draw</dd>
+                    <dt><kbd>F</kbd></dt><dd>Fit view</dd>
+                    <dt><kbd>Esc</kbd></dt><dd>Cancel a tool</dd>
+                  </dl>
+                </section>
+              </div>
+            </div>,
+            document.body,
           )}
-        </div>
       </div>
     </div>
   )
