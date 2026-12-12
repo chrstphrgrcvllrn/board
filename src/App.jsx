@@ -60,6 +60,8 @@ const Icon = ({ d, children }) => (
   </svg>
 )
 
+const BOARD_MARK = '__board-elements__'
+
 let seq = Date.now()
 const newId = () => `n${seq++}`
 
@@ -78,6 +80,9 @@ function Board({ boardId }) {
   const [savedView] = useState(() => loadViewport(boardId))
   const { screenToFlowPosition, fitView } = useReactFlow()
   const wrap = useRef(null)
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
+  const boardClip = useRef({ items: [], pastes: 0 })
 
   useEffect(() => {
     try {
@@ -131,8 +136,34 @@ function Board({ boardId }) {
 
   // paste images (and plain text → note) anywhere on the stage
   useEffect(() => {
+    const onCopy = (e) => {
+      if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      const picked = nodesRef.current.filter((n) => n.selected)
+      if (!picked.length) return
+      e.preventDefault()
+      // marker on the system clipboard so a later paste knows to use the copied elements
+      e.clipboardData.setData('text/plain', BOARD_MARK)
+      boardClip.current = { items: picked, pastes: 0 }
+    }
+
     const onPaste = async (e) => {
       if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      if (e.clipboardData?.getData('text/plain') === BOARD_MARK && boardClip.current.items.length) {
+        e.preventDefault()
+        const clip = boardClip.current
+        clip.pastes += 1
+        const off = 30 * clip.pastes
+        const copies = clip.items.map((n) => ({
+          ...n,
+          id: newId(),
+          selected: true,
+          dragging: false,
+          position: { x: n.position.x + off, y: n.position.y + off },
+          data: { ...n.data, fresh: false },
+        }))
+        setNodes((all) => [...all.map((x) => ({ ...x, selected: false })), ...copies])
+        return
+      }
       const items = [...(e.clipboardData?.items || [])]
       const files = items.filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean)
       if (files.length) {
@@ -158,9 +189,13 @@ function Board({ boardId }) {
         addNote(text)
       }
     }
+    window.addEventListener('copy', onCopy)
     window.addEventListener('paste', onPaste)
-    return () => window.removeEventListener('paste', onPaste)
-  }, [add, addNote, center])
+    return () => {
+      window.removeEventListener('copy', onCopy)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [add, addNote, center, setNodes])
 
   // drop image files onto the stage
   const onDrop = async (e) => {
@@ -383,6 +418,7 @@ function Tabs({ state, setState }) {
               <h3>Tips</h3>
               <ul>
                 <li>Hold <b>Ctrl</b> (or <b>Option</b> on Mac) and drag an element to duplicate it.</li>
+                <li>Or select an element and press <b>⌘C</b> then <b>⌘V</b> (Ctrl on Windows) to duplicate it.</li>
               </ul>
             </div>
           )}
