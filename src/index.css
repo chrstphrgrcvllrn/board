@@ -1,0 +1,137 @@
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-hover: #f1f3f6;
+  --border: #e2e5ea;
+  --text: #1c2330;
+  --muted: #6b7686;
+  --accent: #2563eb;
+  --accent-text: #fff;
+  --shadow: 0 6px 24px rgba(16, 24, 40, .12), 0 1px 3px rgba(16, 24, 40, .08);
+  --note-text: #2b2b2b;
+  --note-filter: none;
+  --img-shadow: 0 4px 16px rgba(16, 24, 40, .22);
+}
+[data-theme='dark'] {
+  --bg: #0e0f13;
+  --surface: #1a1c23;
+  --surface-hover: #262933;
+  --border: #2d313c;
+  --text: #e8eaf0;
+  --muted: #8d95a6;
+  --accent: #8ba2ff;
+  --accent-text: #0e0f13;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .5), 0 1px 3px rgba(0, 0, 0, .4);
+  --note-filter: brightness(.92) saturate(.9);
+  --img-shadow: 0 4px 16px rgba(0, 0, 0, .6);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body { font-family: Inter, system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
+.app { position: relative; width: 100%; height: 100%; }
+button { font: inherit; color: inherit; }
+
+/* React Flow theming */
+.react-flow { --xy-background-color: var(--bg); --xy-background-pattern-dots-color: var(--border); }
+.react-flow__controls { box-shadow: var(--shadow); border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
+.react-flow__controls-button { background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); fill: currentColor; }
+.react-flow__controls-button:hover { background: var(--surface-hover); }
+.react-flow__minimap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.react-flow__node:focus, .react-flow__node:focus-visible { outline: none; }
+.react-flow__resize-control.handle { width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); }
+.react-flow__resize-control.line { border-color: var(--accent); }
+.react-flow__selection { background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid var(--accent); }
+
+/* Toolbar dock */
+.toolbar {
+  position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+  display: flex; align-items: center; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
+}
+.toolbar button {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; min-width: 38px; justify-content: center;
+  padding: 0 10px; border: 0; background: transparent; border-radius: 10px;
+  font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; transition: background .12s, color .12s;
+}
+.toolbar button:hover { background: var(--surface-hover); color: var(--text); }
+.toolbar button.on { background: var(--accent); color: var(--accent-text); }
+.toolbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.toolbar .sep { width: 1px; height: 22px; background: var(--border); margin: 0 6px; }
+
+/* Empty state */
+.empty { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; z-index: 1; }
+.empty-card { text-align: center; padding: 28px 36px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow); }
+.empty-card h2 { margin: 0 0 14px; font-size: 18px; font-weight: 600; }
+.empty-card p { margin: 8px 0; color: var(--muted); font-size: 13px; }
+kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-hover); color: var(--text); font: 600 11px system-ui; }
+
+.warn { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 10; background: #dc2626; color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 13px; box-shadow: var(--shadow); }
+
+/* Image */
+.image-node { width: 100%; height: 100%; }
+.image-node img { width: 100%; height: 100%; display: block; object-fit: fill; border-radius: 8px; box-shadow: var(--img-shadow); user-select: none; -webkit-user-drag: none; }
+
+/* Note */
+.note-node { width: 100%; height: 100%; padding: 14px; border-radius: 4px 4px 14px 4px; box-shadow: 0 8px 18px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .12); display: flex; filter: var(--note-filter); }
+.note-node textarea { flex: 1; width: 100%; border: 0; background: transparent; resize: none; outline: none; font: 500 16px/1.45 'Caveat', 'Segoe Print', 'Marker Felt', system-ui, sans-serif; color: var(--note-text); }
+.note-node textarea::placeholder { color: rgba(0, 0, 0, .35); }
+
+/* Floating node menus */
+.swatches, .sizes { position: absolute; top: -44px; left: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); filter: none; }
+.swatches button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.swatches button:hover { transform: scale(1.12); }
+.swatches button.on { border-color: var(--text); }
+.sizes { gap: 2px; padding: 4px; }
+.sizes button { padding: 3px 9px; font-size: 12px; border: 0; cursor: pointer; border-radius: 6px; background: transparent; color: var(--muted); }
+.sizes button:hover { background: var(--surface-hover); color: var(--text); }
+.sizes button.on { background: var(--accent); color: var(--accent-text); }
+
+/* Label */
+.label-node { width: 100%; height: 100%; }
+.label-node textarea { width: 100%; height: 100%; border: 0; background: transparent; resize: none; outline: none; font-family: inherit; font-weight: 700; letter-spacing: -.01em; color: var(--text); line-height: 1.2; overflow: hidden; }
+.label-node textarea::placeholder { color: var(--muted); }
+
+/* Project tabs */
+.shell { display: flex; flex-direction: column; height: 100%; }
+.stage { flex: 1; min-height: 0; }
+.tabs { display: flex; align-items: flex-end; gap: 2px; padding: 8px 12px 0; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 6px; max-width: 220px; height: 36px; padding: 0 8px 0 14px; border-radius: 10px 10px 0 0; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.tab:hover { background: var(--surface-hover); color: var(--text); }
+.tab.on { background: var(--bg); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); margin-bottom: -1px; border: 1px solid var(--border); border-bottom: 0; }
+.tab span { overflow: hidden; text-overflow: ellipsis; }
+.tab input { width: 120px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 2px 6px; outline: none; }
+.tab .x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; }
+.tab:hover .x, .tab.on .x { opacity: 1; }
+.tab .x:hover { background: var(--border); color: var(--text); }
+.add-tab { width: 30px; height: 30px; margin: 0 0 3px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; flex-shrink: 0; }
+.add-tab:hover { background: var(--surface-hover); color: var(--text); }
+
+/* Notes & labels: drag from anywhere, double-click to edit */
+.note-node, .label-node { cursor: grab; }
+.note-node:active, .label-node:active { cursor: grabbing; }
+.note-node textarea, .label-node textarea { pointer-events: none; cursor: inherit; }
+.note-node textarea.editing, .label-node textarea.editing { pointer-events: auto; cursor: text; }
+.label-node textarea.editing { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+.react-flow__node-image { cursor: grab; }
+
+/* Dragging feedback: yellow highlight so you know the element was grabbed */
+.react-flow__node.dragging {
+  outline: 3px solid #facc15;
+  outline-offset: 3px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 8px rgba(250, 204, 21, .28), 0 0 28px rgba(250, 204, 21, .55);
+  z-index: 1000 !important;
+}
+
+/* Label: auto-size to text, wrap only beyond max width */
+.react-flow__node-label { width: auto !important; height: auto !important; }
+.label-node { display: grid; width: max-content; max-width: 1000px; min-width: 60px; height: auto; }
+.label-sizer, .label-node textarea { grid-area: 1 / 1; font-family: inherit; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; padding: 2px 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.label-sizer { visibility: hidden; pointer-events: none; }
+.label-node textarea { width: 100%; height: 100%; }
+
+/* Sticky note: vivid colour, crisp dark text */
+.note-node { filter: none; padding: 16px 18px; border-radius: 6px 6px 18px 6px; box-shadow: 0 10px 22px rgba(0, 0, 0, .22), 0 2px 4px rgba(0, 0, 0, .14); }
+.note-node textarea { font: 600 22px/1.45 Inter, system-ui, -apple-system, sans-serif; letter-spacing: -.005em; color: #16181d; }
+.note-node textarea::placeholder { color: rgba(22, 24, 29, .55); font-weight: 500; }
