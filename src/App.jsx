@@ -11,10 +11,13 @@ import {
 import ImageNode from './nodes/ImageNode.jsx'
 import NoteNode from './nodes/NoteNode.jsx'
 import LabelNode from './nodes/LabelNode.jsx'
+import ArrowNode, { ARROW_COLORS } from './nodes/ArrowNode.jsx'
+import DrawNode from './nodes/DrawNode.jsx'
+import ColorPicker from './nodes/ColorPicker.jsx'
 import { exportSession, importSession } from './session.js'
 import { compress, deleteImage, newImageId, putImage } from './imageStore.js'
 
-const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode }
+const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode, arrow: ArrowNode, draw: DrawNode }
 const OLD_KEY = 'board:v1'
 const TABS_KEY = 'board:tabs'
 const THEME_KEY = 'board:theme'
@@ -75,10 +78,14 @@ async function prepareImage(file) {
 function Board({ boardId }) {
   const [nodes, setNodes, onNodesChange] = useNodesState(() => load(boardId))
   const [mode, setMode] = useState('select')
+  const [pen, setPen] = useState({ color: ARROW_COLORS[0], width: 4 })
+  const penRef = useRef(pen)
+  penRef.current = pen
+  const [tool, setTool] = useState(null) // note | label | arrow: armed, waiting for a click on the stage
   const [warn, setWarn] = useState(false)
   const [theme, setTheme] = useState(initialTheme)
   const [savedView] = useState(() => loadViewport(boardId))
-  const { screenToFlowPosition, fitView } = useReactFlow()
+  const { screenToFlowPosition, fitView, getZoom } = useReactFlow()
   const wrap = useRef(null)
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
@@ -122,17 +129,68 @@ function Board({ boardId }) {
   const add = useCallback((node) => setNodes((n) => [...n.map((x) => ({ ...x, selected: false })), { ...node, id: newId(), selected: true }]), [])
 
   const addNote = useCallback(
-    (text = '') => {
-      const p = center()
+    (text = '', at) => {
+      const p = at || center()
       add({ type: 'note', position: { x: p.x - 100, y: p.y - 100 }, style: { width: 200, height: 200 }, data: { text, color: '#ffd43b', fresh: !text } })
     },
     [add, center],
   )
 
-  const addLabel = useCallback(() => {
-    const p = center()
-    add({ type: 'label', position: { x: p.x - 100, y: p.y - 20 }, style: { width: 200, height: 48 }, data: { text: 'Label', size: 24, fresh: true } })
+  const addLabel = useCallback((at) => {
+    const p = at || center()
+    add({ type: 'label', position: { x: p.x - 100, y: p.y - 34 }, style: { width: 200, height: 48 }, data: { text: 'Label', size: 56, fresh: true } })
   }, [add, center])
+
+  const addArrow = useCallback((at, kind = 'arrow') => {
+    const p = at || center()
+    const base = { x2: 180, y2: 0, color: '#1c2330', width: 4, head: kind !== 'line' }
+    if (kind === 'curve') Object.assign(base, { x2: 180, y2: 40, cx: 40, cy: -90 })
+    add({ type: 'arrow', position: { x: p.x - 90, y: p.y }, style: { width: 1, height: 1 }, data: base })
+  }, [add, center])
+
+  const onPaneClick = useCallback(
+    (e) => {
+      if (!tool || tool === 'draw') return
+      const at = screenToFlowPosition({ x: e.clientX, y: e.clientY })
+      if (tool === 'note') addNote('', at)
+      else if (tool === 'label') addLabel(at)
+      else addArrow(at, tool)
+      setTool(null)
+    },
+    [tool, screenToFlowPosition, addNote, addLabel, addArrow],
+  )
+
+  // freehand: with the pen armed, press and drag anywhere on the stage to draw
+  const drawing = tool === 'draw'
+  const onStagePointerDown = (e) => {
+    if (!drawing || e.button !== 0) return
+    if (e.target.closest('.toolbar, .fit-btn, .pen-panel, .react-flow__controls, .react-flow__minimap, .place-hint')) return
+    e.preventDefault()
+    const origin = screenToFlowPosition({ x: e.clientX, y: e.clientY })
+    const id = newId()
+    setNodes((all) => [
+      ...all.map((x) => ({ ...x, selected: false })),
+      { id, type: 'draw', position: origin, style: { width: 1, height: 1 }, data: { points: [[0, 0]], ...penRef.current } },
+    ])
+    const move = (ev) => {
+      const p = screenToFlowPosition({ x: ev.clientX, y: ev.clientY })
+      const pt = [Math.round(p.x - origin.x), Math.round(p.y - origin.y)]
+      setNodes((all) =>
+        all.map((n) => {
+          if (n.id !== id) return n
+          const prev = n.data.points[n.data.points.length - 1]
+          if (Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 2 / getZoom()) return n
+          return { ...n, data: { ...n.data, points: [...n.data.points, pt] } }
+        }),
+      )
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   // paste images (and plain text → note) anywhere on the stage
   useEffect(() => {
@@ -221,23 +279,32 @@ function Board({ boardId }) {
       const k = e.key.toLowerCase()
       if (k === 'v') setMode('select')
       else if (k === 'h') setMode('hand')
-      else if (k === 'n') { e.preventDefault(); addNote() }
-      else if (k === 't') { e.preventDefault(); addLabel() }
+      else if (k === 'n') { e.preventDefault(); setTool((t) => (t === 'note' ? null : 'note')) }
+      else if (k === 't') { e.preventDefault(); setTool((t) => (t === 'label' ? null : 'label')) }
+      else if (k === 'a') { e.preventDefault(); setTool((t) => (t === 'arrow' ? null : 'arrow')) }
+      else if (k === 'f') fitView({ duration: 300, padding: 0.1 })
+      else if (k === 'c') { e.preventDefault(); setTool((t) => (t === 'curve' ? null : 'curve')) }
+      else if (k === 'l') { e.preventDefault(); setTool((t) => (t === 'line' ? null : 'line')) }
+      else if (k === 'd') { e.preventDefault(); setTool((t) => (t === 'draw' ? null : 'draw')) }
+      else if (k === 'escape') setTool(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [addNote, addLabel])
+  }, [fitView])
 
   return (
-    <div className="app" ref={wrap} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div className={`app ${tool ? 'placing' : ''}`} ref={wrap} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} onPointerDown={onStagePointerDown}>
       <ReactFlow
         nodes={nodes}
         edges={[]}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStart={onNodeDragStart}
-        selectionOnDrag={mode === 'select'}
-        panOnDrag={mode === 'hand' ? true : [1, 2]}
+        selectionOnDrag={mode === 'select' && !tool}
+        onPaneClick={onPaneClick}
+        nodesDraggable={!drawing}
+        elementsSelectable={!drawing}
+        panOnDrag={mode === 'hand' && !drawing ? true : [1, 2]}
         panActivationKeyCode="Space"
         minZoom={0.02}
         maxZoom={4}
@@ -265,18 +332,31 @@ function Board({ boardId }) {
           <Icon d="M8 13V5a1.5 1.5 0 013 0v6m0-6a1.5 1.5 0 013 0v6m0-4a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2.5-4a1.5 1.5 0 012.5-1.5L8 15" />
         </button>
         <span className="sep" />
-        <button onClick={() => addNote()} title="Add note (N)">
+        <button className={tool === 'note' ? 'on' : ''} onClick={() => setTool((t) => (t === 'note' ? null : 'note'))} title="Add note (N)">
           <Icon><path d="M4 4h16v11l-5 5H4z" /><path d="M15 20v-5h5" /></Icon>
           <span>Note</span>
         </button>
-        <button onClick={addLabel} title="Add label (T)">
+        <button className={tool === 'label' ? 'on' : ''} onClick={() => setTool((t) => (t === 'label' ? null : 'label'))} title="Add label (T)">
           <Icon d="M5 6V4h14v2M12 4v16M9 20h6" />
           <span>Label</span>
         </button>
-        <span className="sep" />
-        <button onClick={() => fitView({ duration: 300, padding: 0.1 })} title="Fit to content" aria-label="Fit">
-          <Icon d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        <button className={tool === 'arrow' ? 'on' : ''} onClick={() => setTool((t) => (t === 'arrow' ? null : 'arrow'))} title="Add arrow (A)">
+          <Icon d="M5 19L19 5M9 5h10v10" />
+          <span>Arrow</span>
         </button>
+        <button className={tool === 'curve' ? 'on' : ''} onClick={() => setTool((t) => (t === 'curve' ? null : 'curve'))} title="Add curved arrow (C)">
+          <Icon d="M4 18C4 9 10 5 19 6M15 2l4 4-4 4" />
+          <span>Curve</span>
+        </button>
+        <button className={tool === 'draw' ? 'on' : ''} onClick={() => setTool((t) => (t === 'draw' ? null : 'draw'))} title="Draw (D)">
+          <Icon d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" />
+          <span>Draw</span>
+        </button>
+        <button className={tool === 'line' ? 'on' : ''} onClick={() => setTool((t) => (t === 'line' ? null : 'line'))} title="Add line (L)">
+          <Icon d="M5 19L19 5" />
+          <span>Line</span>
+        </button>
+        <span className="sep" />
         <button
           onClick={() => nodes.length && confirm('Clear the whole board?') && setNodes([])}
           title="Clear board"
@@ -303,9 +383,29 @@ function Board({ boardId }) {
           <div className="empty-card">
             <h2>Your board is empty</h2>
             <p><kbd>⌘</kbd><kbd>V</kbd> paste an image or text</p>
-            <p><kbd>N</kbd> add a note &nbsp; <kbd>T</kbd> add a label</p>
+            <p><kbd>N</kbd> add a note &nbsp; <kbd>T</kbd> add a label &nbsp; <kbd>A</kbd> arrow &nbsp; <kbd>C</kbd> curve &nbsp; <kbd>L</kbd> line &nbsp; <kbd>D</kbd> draw</p>
             <p>Scroll to pan · <kbd>⌘</kbd> scroll or pinch to zoom</p>
           </div>
+        </div>
+      )}
+      <button className="fit-btn" onClick={() => fitView({ duration: 300, padding: 0.1 })} title="Zoom to show everything (F)">
+        <Icon d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        Fit view
+        <kbd>F</kbd>
+      </button>
+      {tool && tool !== 'draw' && <div className="place-hint">Click on the stage to place the {tool === 'curve' ? 'curved arrow' : tool} · Esc to cancel</div>}
+      {drawing && (
+        <div className="pen-panel">
+          <span className="pen-title">Drawing</span>
+          <ColorPicker value={pen.color} onChange={(c) => setPen((p) => ({ ...p, color: c }))} />
+          <span className="menu-sep" />
+          {[2, 4, 8].map((wd) => (
+            <button key={wd} className={`thick ${wd === pen.width ? 'on' : ''}`} onClick={() => setPen((p) => ({ ...p, width: wd }))} aria-label={`Pen thickness ${wd}`}>
+              <i style={{ height: wd }} />
+            </button>
+          ))}
+          <span className="menu-sep" />
+          <button className="done" onClick={() => setTool(null)}>Done</button>
         </div>
       )}
       {warn && <div className="warn">Storage is full — board changes are no longer saved.</div>}
@@ -371,7 +471,8 @@ function Tabs({ state, setState }) {
   }
 
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs">
+      <div className="tab-list" role="tablist">
       {tabs.map((t) => (
         <div
           key={t.id}
@@ -400,6 +501,7 @@ function Tabs({ state, setState }) {
         </div>
       ))}
       <button className="add-tab" onClick={addTab} title="New project" aria-label="New project">+</button>
+      </div>
       <div className="tabs-actions">
         <button onClick={() => exportSession(state)} title="Save session to a file">Save file</button>
         <button onClick={() => fileRef.current.click()} title="Open a saved session file (adds its projects as new tabs)">Open file</button>
