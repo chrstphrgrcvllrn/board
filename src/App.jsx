@@ -13,11 +13,15 @@ import NoteNode from './nodes/NoteNode.jsx'
 import LabelNode from './nodes/LabelNode.jsx'
 import ArrowNode, { ARROW_COLORS } from './nodes/ArrowNode.jsx'
 import DrawNode from './nodes/DrawNode.jsx'
+import CodeNode from './nodes/CodeNode.jsx'
+import { Toaster, toast } from 'sonner'
+import ChecklistNode from './nodes/ChecklistNode.jsx'
+import { looksLikeCode } from './highlight.js'
 import ColorPicker from './nodes/ColorPicker.jsx'
 import { exportSession, importSession } from './session.js'
 import { compress, deleteImage, newImageId, putImage } from './imageStore.js'
 
-const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode, arrow: ArrowNode, draw: DrawNode }
+const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode, arrow: ArrowNode, draw: DrawNode, code: CodeNode, list: ChecklistNode }
 const OLD_KEY = 'board:v1'
 const TABS_KEY = 'board:tabs'
 const THEME_KEY = 'board:theme'
@@ -63,6 +67,11 @@ const Icon = ({ d, children }) => (
   </svg>
 )
 
+const isTyping = () => {
+  const a = document.activeElement
+  return ['TEXTAREA', 'INPUT'].includes(a?.tagName) || !!a?.isContentEditable
+}
+
 const BOARD_MARK = '__board-elements__'
 
 let seq = Date.now()
@@ -82,7 +91,6 @@ function Board({ boardId }) {
   const penRef = useRef(pen)
   penRef.current = pen
   const [tool, setTool] = useState(null) // note | label | arrow: armed, waiting for a click on the stage
-  const [warn, setWarn] = useState(false)
   const [theme, setTheme] = useState(initialTheme)
   const [savedView] = useState(() => loadViewport(boardId))
   const { screenToFlowPosition, fitView, getZoom } = useReactFlow()
@@ -94,9 +102,13 @@ function Board({ boardId }) {
   useEffect(() => {
     try {
       localStorage.setItem(dataKey(boardId), JSON.stringify(nodes.map((n) => ({ ...n, selected: false }))))
-      setWarn(false)
+      toast.dismiss('storage-full')
     } catch {
-      setWarn(true)
+      toast.error('Storage is full — changes are no longer saved', {
+        id: 'storage-full',
+        duration: Infinity,
+        description: 'Use Save file to keep a copy, then remove some images.',
+      })
     }
   }, [nodes, boardId])
 
@@ -136,9 +148,34 @@ function Board({ boardId }) {
     [add, center],
   )
 
+  const addCode = useCallback(
+    (code = '', at) => {
+      const p = at || center()
+      const lines = code ? code.split('\n').length : 4
+      const longest = code ? Math.max(...code.split('\n').map((l) => l.length)) : 24
+      const width = Math.min(640, Math.max(260, longest * 11 + 56))
+      const height = Math.min(520, Math.max(110, lines * 27 + 44))
+      add({ type: 'code', position: { x: p.x - width / 2, y: p.y - height / 2 }, style: { width, height }, data: { code, bg: '#0f172a', fs: 17, fresh: !code } })
+    },
+    [add, center],
+  )
+
+  const addList = useCallback(
+    (at) => {
+      const p = at || center()
+      add({
+        type: 'list',
+        position: { x: p.x - 190, y: p.y - 130 },
+        style: { width: 380 },
+        data: { title: '', color: '#fffdf5', items: [{ id: Math.random().toString(36).slice(2, 8), text: '', done: false }] },
+      })
+    },
+    [add, center],
+  )
+
   const addLabel = useCallback((at) => {
     const p = at || center()
-    add({ type: 'label', position: { x: p.x - 100, y: p.y - 34 }, style: { width: 200, height: 48 }, data: { text: 'Label', size: 56, fresh: true } })
+    add({ type: 'label', position: { x: p.x - 100, y: p.y - 34 }, style: { width: 200, height: 48 }, data: { text: 'Label', html: 'Label', size: 56, fresh: true } })
   }, [add, center])
 
   const addArrow = useCallback((at, kind = 'arrow') => {
@@ -153,11 +190,13 @@ function Board({ boardId }) {
       if (!tool || tool === 'draw') return
       const at = screenToFlowPosition({ x: e.clientX, y: e.clientY })
       if (tool === 'note') addNote('', at)
+      else if (tool === 'code') addCode('', at)
+      else if (tool === 'list') addList(at)
       else if (tool === 'label') addLabel(at)
       else addArrow(at, tool)
       setTool(null)
     },
-    [tool, screenToFlowPosition, addNote, addLabel, addArrow],
+    [tool, screenToFlowPosition, addNote, addCode, addList, addLabel, addArrow],
   )
 
   // freehand: with the pen armed, press and drag anywhere on the stage to draw
@@ -195,17 +234,18 @@ function Board({ boardId }) {
   // paste images (and plain text → note) anywhere on the stage
   useEffect(() => {
     const onCopy = (e) => {
-      if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      if (isTyping()) return
       const picked = nodesRef.current.filter((n) => n.selected)
       if (!picked.length) return
       e.preventDefault()
       // marker on the system clipboard so a later paste knows to use the copied elements
       e.clipboardData.setData('text/plain', BOARD_MARK)
       boardClip.current = { items: picked, pastes: 0 }
+      toast(`Copied ${picked.length} element${picked.length > 1 ? 's' : ''}`)
     }
 
     const onPaste = async (e) => {
-      if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      if (isTyping()) return
       if (e.clipboardData?.getData('text/plain') === BOARD_MARK && boardClip.current.items.length) {
         e.preventDefault()
         const clip = boardClip.current
@@ -244,7 +284,11 @@ function Board({ boardId }) {
       const text = e.clipboardData?.getData('text/plain')
       if (text) {
         e.preventDefault()
-        addNote(text)
+        if (looksLikeCode(text)) {
+          addCode(text)
+          toast('Pasted as a code block')
+        }
+        else addNote(text)
       }
     }
     window.addEventListener('copy', onCopy)
@@ -253,7 +297,7 @@ function Board({ boardId }) {
       window.removeEventListener('copy', onCopy)
       window.removeEventListener('paste', onPaste)
     }
-  }, [add, addNote, center, setNodes])
+  }, [add, addNote, addCode, center, setNodes])
 
   // drop image files onto the stage
   const onDrop = async (e) => {
@@ -275,7 +319,7 @@ function Board({ boardId }) {
   // shortcuts: V select · H hand · N note · T label · Space = temporary hand
   useEffect(() => {
     const onKey = (e) => {
-      if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName) || e.metaKey || e.ctrlKey) return
+      if (isTyping() || e.metaKey || e.ctrlKey) return
       const k = e.key.toLowerCase()
       if (k === 'v') setMode('select')
       else if (k === 'h') setMode('hand')
@@ -286,6 +330,8 @@ function Board({ boardId }) {
       else if (k === 'c') { e.preventDefault(); setTool((t) => (t === 'curve' ? null : 'curve')) }
       else if (k === 'l') { e.preventDefault(); setTool((t) => (t === 'line' ? null : 'line')) }
       else if (k === 'd') { e.preventDefault(); setTool((t) => (t === 'draw' ? null : 'draw')) }
+      else if (k === 'k') { e.preventDefault(); setTool((t) => (t === 'code' ? null : 'code')) }
+      else if (k === 'p') { e.preventDefault(); setTool((t) => (t === 'list' ? null : 'list')) }
       else if (k === 'escape') setTool(null)
     }
     window.addEventListener('keydown', onKey)
@@ -336,6 +382,14 @@ function Board({ boardId }) {
           <Icon><path d="M4 4h16v11l-5 5H4z" /><path d="M15 20v-5h5" /></Icon>
           <span>Note</span>
         </button>
+        <button className={tool === 'list' ? 'on' : ''} onClick={() => setTool((t) => (t === 'list' ? null : 'list'))} title="Add checklist (P)">
+          <Icon d="M4 6l2 2 3-3M4 14l2 2 3-3M13 7h7M13 15h7" />
+          <span>Checklist</span>
+        </button>
+        <button className={tool === 'code' ? 'on' : ''} onClick={() => setTool((t) => (t === 'code' ? null : 'code'))} title="Add code block (K)">
+          <Icon d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+          <span>Code</span>
+        </button>
         <button className={tool === 'label' ? 'on' : ''} onClick={() => setTool((t) => (t === 'label' ? null : 'label'))} title="Add label (T)">
           <Icon d="M5 6V4h14v2M12 4v16M9 20h6" />
           <span>Label</span>
@@ -382,8 +436,8 @@ function Board({ boardId }) {
         <div className="empty">
           <div className="empty-card">
             <h2>Your board is empty</h2>
-            <p><kbd>⌘</kbd><kbd>V</kbd> paste an image or text</p>
-            <p><kbd>N</kbd> add a note &nbsp; <kbd>T</kbd> add a label &nbsp; <kbd>A</kbd> arrow &nbsp; <kbd>C</kbd> curve &nbsp; <kbd>L</kbd> line &nbsp; <kbd>D</kbd> draw</p>
+            <p><kbd>⌘</kbd><kbd>V</kbd> paste an image, text or code</p>
+            <p><kbd>N</kbd> add a note &nbsp; <kbd>T</kbd> add a label &nbsp; <kbd>A</kbd> arrow &nbsp; <kbd>C</kbd> curve &nbsp; <kbd>L</kbd> line &nbsp; <kbd>D</kbd> draw &nbsp; <kbd>K</kbd> code &nbsp; <kbd>P</kbd> checklist</p>
             <p>Scroll to pan · <kbd>⌘</kbd> scroll or pinch to zoom</p>
           </div>
         </div>
@@ -393,7 +447,7 @@ function Board({ boardId }) {
         Fit view
         <kbd>F</kbd>
       </button>
-      {tool && tool !== 'draw' && <div className="place-hint">Click on the stage to place the {tool === 'curve' ? 'curved arrow' : tool} · Esc to cancel</div>}
+      {tool && tool !== 'draw' && <div className="place-hint">Click on the stage to place the {{ curve: 'curved arrow', list: 'checklist', code: 'code block' }[tool] || tool} · Esc to cancel</div>}
       {drawing && (
         <div className="pen-panel">
           <span className="pen-title">Drawing</span>
@@ -408,7 +462,7 @@ function Board({ boardId }) {
           <button className="done" onClick={() => setTool(null)}>Done</button>
         </div>
       )}
-      {warn && <div className="warn">Storage is full — board changes are no longer saved.</div>}
+      <Toaster theme={theme} position="top-center" offset={72} richColors closeButton />
     </div>
   )
 }
@@ -439,9 +493,12 @@ function Tabs({ state, setState }) {
     if (!file) return
     try {
       const added = await importSession(file)
-      if (added.length) setState({ tabs: [...tabs, ...added], active: added[0].id })
+      if (added.length) {
+        setState({ tabs: [...tabs, ...added], active: added[0].id })
+        toast.success(`Opened ${added.length} project${added.length > 1 ? 's' : ''} from file`)
+      }
     } catch {
-      alert('Could not open that file — is it a saved board session?')
+      toast.error('Could not open that file', { description: 'Is it a session saved with Save file?' })
     }
   }
 
@@ -503,7 +560,10 @@ function Tabs({ state, setState }) {
       <button className="add-tab" onClick={addTab} title="New project" aria-label="New project">+</button>
       </div>
       <div className="tabs-actions">
-        <button onClick={() => exportSession(state)} title="Save session to a file">Save file</button>
+        <button onClick={async () => {
+            await exportSession(state)
+            toast.success('Session saved to a file')
+          }} title="Save session to a file">Save file</button>
         <button onClick={() => fileRef.current.click()} title="Open a saved session file (adds its projects as new tabs)">Open file</button>
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onOpen} />
         <div className="info" ref={infoRef}>

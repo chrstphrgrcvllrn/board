@@ -1,24 +1,46 @@
 import { useRef } from 'react'
 import { useReactFlow } from '@xyflow/react'
+import ColorPicker, { PALETTE } from './ColorPicker.jsx'
+import RichText, { useOutsideStop } from './RichText.jsx'
+import TextFormat from './TextFormat.jsx'
 import useEditing from '../useEditing.js'
+import { sanitize, textToHtml } from '../rich.js'
 
 const SIZES = [16, 24, 36, 56]
 
 // The label grows with its text (no forced wrap) and only wraps past a generous max width.
 export default function LabelNode({ id, data, selected }) {
   const { updateNodeData, getZoom } = useReactFlow()
+  const { editing, start, stop } = useEditing(data.fresh)
   const box = useRef(null)
-  const { editing, ref, start, stop } = useEditing(data.fresh)
+  const editor = useRef(null)
+  const range = useRef(null)
   const size = data.size || 24
-  const text = data.text || ''
+  const html = data.html ?? textToHtml(data.text)
+  const ink = data.color && data.color !== PALETTE[0] ? data.color : undefined
 
-  // drag the right-edge handle to set a fixed width (text then wraps); double-click it to go back to auto
-  const startResize = (e) => {
+  const finish = () => {
+    stop()
+    if (data.fresh) updateNodeData(id, { fresh: false })
+  }
+  useOutsideStop(editing, box, finish)
+
+  // drag a handle to set a fixed width and/or a minimum height; double-click a handle to reset that axis
+  const startResize = (axis) => (e) => {
     e.stopPropagation()
     e.preventDefault()
     const x0 = e.clientX
-    const w0 = box.current.getBoundingClientRect().width / getZoom()
-    const move = (ev) => updateNodeData(id, { width: Math.max(60, Math.round(w0 + (ev.clientX - x0) / getZoom())) })
+    const y0 = e.clientY
+    const rect = box.current.getBoundingClientRect()
+    const w0 = rect.width / getZoom()
+    const h0 = rect.height / getZoom()
+    const move = (ev) => {
+      const z = getZoom()
+      const patch = {}
+      if (axis !== 'y') patch.width = Math.max(60, Math.round(w0 + (ev.clientX - x0) / z))
+      if (axis !== 'x') patch.height = Math.max(20, Math.round(h0 + (ev.clientY - y0) / z))
+      updateNodeData(id, patch)
+    }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -26,25 +48,26 @@ export default function LabelNode({ id, data, selected }) {
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
+  const reset = (patch) => (e) => {
+    e.stopPropagation()
+    updateNodeData(id, patch)
+  }
 
   return (
     <div
       ref={box}
       className="label-node"
       onDoubleClick={start}
-      style={data.width ? { width: data.width, maxWidth: 'none' } : undefined}
+      style={{ ...(data.width ? { width: data.width, maxWidth: 'none' } : null), ...(data.height ? { minHeight: data.height } : null) }}
     >
       {selected && (
-        <div
-          className="label-resize nodrag"
-          onPointerDown={startResize}
-          onDoubleClick={(e) => {
-            e.stopPropagation()
-            updateNodeData(id, { width: undefined })
-          }}
-          title="Drag to set width · double-click for auto"
-        />
+        <>
+          <div className="label-resize nodrag" onPointerDown={startResize('x')} onDoubleClick={reset({ width: undefined })} title="Drag to set width · double-click for auto" />
+          <div className="label-resize-y nodrag" onPointerDown={startResize('y')} onDoubleClick={reset({ height: undefined })} title="Drag to set height · double-click for auto" />
+          <div className="label-resize-xy nodrag" onPointerDown={startResize('xy')} onDoubleClick={reset({ width: undefined, height: undefined })} title="Drag to resize · double-click for auto" />
+        </>
       )}
+      {editing && <TextFormat editorRef={editor} rangeRef={range} />}
       {selected && (
         <div className="sizes nodrag">
           {SIZES.map((s) => (
@@ -52,25 +75,22 @@ export default function LabelNode({ id, data, selected }) {
               {s}
             </button>
           ))}
+          <span className="menu-sep" />
+          <ColorPicker value={data.color || PALETTE[0]} onChange={(c) => updateNodeData(id, { color: c })} />
         </div>
       )}
-      <div className="label-sizer" style={{ fontSize: size }} aria-hidden>
-        {text || 'Label'}
-        {'​'}
-      </div>
-      <textarea
-        ref={ref}
-        readOnly={!editing}
-        onBlur={() => {
-          stop()
-          if (data.fresh) updateNodeData(id, { fresh: false })
-        }}
-        className={editing ? 'nodrag nowheel editing' : ''}
-        style={{ fontSize: size }}
-        value={text}
+      {/* hidden mirror: gives the label its auto width/height */}
+      <div className="label-sizer" style={{ fontSize: size }} aria-hidden dangerouslySetInnerHTML={{ __html: (sanitize(html) || 'Label') + '​' }} />
+      <RichText
+        html={html}
+        editing={editing}
+        editorRef={editor}
+        rangeRef={range}
+        className="label-rt"
         placeholder="Label"
-        rows={1}
-        onChange={(e) => updateNodeData(id, { text: e.target.value })}
+        style={{ fontSize: size, color: ink }}
+        onChange={(h, text) => updateNodeData(id, { html: h, text })}
+        onEscape={finish}
       />
     </div>
   )
