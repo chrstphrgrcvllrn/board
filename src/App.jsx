@@ -11,6 +11,7 @@ import {
 import ImageNode from './nodes/ImageNode.jsx'
 import NoteNode from './nodes/NoteNode.jsx'
 import LabelNode from './nodes/LabelNode.jsx'
+import { exportSession, importSession } from './session.js'
 import { compress, deleteImage, newImageId, putImage } from './imageStore.js'
 
 const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode }
@@ -263,6 +264,34 @@ function Board({ boardId }) {
 function Tabs({ state, setState }) {
   const [editing, setEditing] = useState(null)
   const { tabs, active } = state
+  const fileRef = useRef(null)
+  const infoRef = useRef(null)
+  const [info, setInfo] = useState(false)
+
+  useEffect(() => {
+    if (!info) return
+    const close = (e) => {
+      if (e.type === 'keydown' ? e.key === 'Escape' : !infoRef.current?.contains(e.target)) setInfo(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [info])
+
+  const onOpen = async (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const added = await importSession(file)
+      if (added.length) setState({ tabs: [...tabs, ...added], active: added[0].id })
+    } catch {
+      alert('Could not open that file — is it a saved board session?')
+    }
+  }
 
   const addTab = () => {
     const id = makeId()
@@ -319,6 +348,25 @@ function Tabs({ state, setState }) {
         </div>
       ))}
       <button className="add-tab" onClick={addTab} title="New project" aria-label="New project">+</button>
+      <div className="tabs-actions">
+        <button onClick={() => exportSession(state)} title="Save session to a file">Save file</button>
+        <button onClick={() => fileRef.current.click()} title="Open a saved session file (adds its projects as new tabs)">Open file</button>
+        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onOpen} />
+        <div className="info" ref={infoRef}>
+          <button className="info-btn" onClick={() => setInfo((v) => !v)} aria-label="About saving" aria-expanded={info} title="About saving">
+            !
+          </button>
+          {info && (
+            <div className="info-pop" role="dialog">
+              <h3>Saving</h3>
+              <ul>
+                <li>Every change saves to your local storage, so when you refresh it won't be lost.</li>
+                <li>If you want to save your project, use <b>Save file</b> and <b>Open file</b>.</li>
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

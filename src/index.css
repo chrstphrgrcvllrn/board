@@ -135,3 +135,17 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border: 1px soli
 .note-node { filter: none; padding: 16px 18px; border-radius: 6px 6px 18px 6px; box-shadow: 0 10px 22px rgba(0, 0, 0, .22), 0 2px 4px rgba(0, 0, 0, .14); }
 .note-node textarea { font: 600 22px/1.45 Inter, system-ui, -apple-system, sans-serif; letter-spacing: -.005em; color: #16181d; }
 .note-node textarea::placeholder { color: rgba(22, 24, 29, .55); font-weight: 500; }
+
+.tabs-actions { margin-left: auto; display: flex; gap: 6px; padding: 0 0 4px 12px; flex-shrink: 0; }
+.tabs-actions button { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.tabs-actions button:hover { background: var(--surface-hover); }
+
+.tabs { overflow: visible; }
+.tabs-actions { align-items: center; }
+.info { position: relative; }
+.tabs-actions .info-btn { width: 30px; padding: 0; border-radius: 50%; font-weight: 700; color: var(--accent); border-color: var(--accent); }
+.info-pop { position: absolute; top: calc(100% + 10px); right: 0; z-index: 50; width: 300px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.5; color: var(--text); }
+.info-pop h3 { margin: 0 0 8px; font-size: 13px; }
+.info-pop ul { margin: 0; padding-left: 18px; color: var(--muted); }
+.info-pop li + li { margin-top: 8px; }
+.info-pop b { color: var(--text); }
