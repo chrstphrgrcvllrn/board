@@ -93,6 +93,22 @@ function Board({ boardId }) {
     localStorage.setItem(THEME_KEY, theme)
   }, [theme])
 
+  // Ctrl/Option + drag: leave a copy behind at the original spot, drag the original away
+  const onNodeDragStart = useCallback(
+    (e, _node, dragged) => {
+      if (!e.ctrlKey && !e.altKey) return
+      const copies = dragged.map((n) => ({
+        ...n,
+        id: newId(),
+        selected: false,
+        dragging: false,
+        data: { ...n.data, fresh: false },
+      }))
+      setNodes((all) => [...copies, ...all])
+    },
+    [setNodes],
+  )
+
   const center = useCallback(() => {
     const r = wrap.current.getBoundingClientRect()
     return screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
@@ -184,6 +200,7 @@ function Board({ boardId }) {
         edges={[]}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onNodeDragStart={onNodeDragStart}
         selectionOnDrag={mode === 'select'}
         panOnDrag={mode === 'hand' ? true : [1, 2]}
         panActivationKeyCode="Space"
@@ -362,6 +379,10 @@ function Tabs({ state, setState }) {
               <ul>
                 <li>Every change saves to your local storage, so when you refresh it won't be lost.</li>
                 <li>If you want to save your project, use <b>Save file</b> and <b>Open file</b>.</li>
+              </ul>
+              <h3>Tips</h3>
+              <ul>
+                <li>Hold <b>Ctrl</b> (or <b>Option</b> on Mac) and drag an element to duplicate it.</li>
               </ul>
             </div>
           )}
