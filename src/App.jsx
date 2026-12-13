@@ -20,7 +20,7 @@ import ChecklistNode from './nodes/ChecklistNode.jsx'
 import { looksLikeCode } from './highlight.js'
 import ColorPicker from './nodes/ColorPicker.jsx'
 import { exportSession, importSession } from './session.js'
-import { compress, deleteImage, newImageId, putImage } from './imageStore.js'
+import { compress, deleteImage, getImage, newImageId, putImage } from './imageStore.js'
 
 const nodeTypes = { image: ImageNode, note: NoteNode, label: LabelNode, arrow: ArrowNode, draw: DrawNode, code: CodeNode, list: ChecklistNode }
 const OLD_KEY = 'board:v1'
@@ -77,6 +77,9 @@ const BOARD_MARK = '__board-elements__'
 
 let seq = Date.now()
 const newId = () => `n${seq++}`
+
+// every dropped/pasted image gets this width on the canvas, regardless of its pixel size or the current zoom
+const IMAGE_WIDTH = 400
 
 async function prepareImage(file) {
   const { blob, w, h } = await compress(file)
@@ -286,7 +289,7 @@ function Board({ boardId }) {
         const base = center()
         for (const [i, f] of files.entries()) {
           const { imgId, w, h } = await prepareImage(f)
-          const scale = Math.min(1, 480 / w)
+          const scale = IMAGE_WIDTH / w
           const width = Math.round(w * scale)
           const height = Math.round(h * scale)
           add({
@@ -316,13 +319,33 @@ function Board({ boardId }) {
     }
   }, [add, addNote, addCode, center, setNodes])
 
+  // reset images to their natural pixel size (100%): selected ones, or all if none are selected
+  const imagesToActualSize = async () => {
+    const imgs = nodes.filter((n) => n.type === 'image' && n.data?.imgId)
+    const sel = imgs.filter((n) => n.selected)
+    const targets = sel.length ? sel : imgs
+    if (!targets.length) return toast('No images on the board')
+    const sizes = {}
+    await Promise.all(targets.map(async (n) => {
+      const blob = await getImage(n.data.imgId)
+      if (!blob) return
+      const bmp = await createImageBitmap(blob)
+      sizes[n.id] = { width: bmp.width, height: bmp.height }
+      bmp.close?.()
+    }))
+    setNodes((all) => all.map((n) => (sizes[n.id]
+      ? { ...n, width: undefined, height: undefined, measured: undefined, style: { ...n.style, ...sizes[n.id] } }
+      : n)))
+    toast(`Set ${Object.keys(sizes).length} image(s) to 100%`)
+  }
+
   // drop image files onto the stage
   const onDrop = async (e) => {
     e.preventDefault()
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))
     for (const [i, f] of files.entries()) {
       const { imgId, w, h } = await prepareImage(f)
-      const scale = Math.min(1, 480 / w)
+      const scale = IMAGE_WIDTH / w
       const p = screenToFlowPosition({ x: e.clientX, y: e.clientY })
       add({
         type: 'image',
@@ -426,6 +449,11 @@ function Board({ boardId }) {
         <button className={tool === 'line' ? 'on' : ''} onClick={() => setTool((t) => (t === 'line' ? null : 'line'))} title="Add line (L)">
           <Icon d="M5 19L19 5" />
           <span>Line</span>
+        </button>
+        <span className="sep" />
+        <button onClick={imagesToActualSize} title="Make images 100% (actual size). Applies to selected images, or all if none selected">
+          <Icon><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 15l3-4 3 3 2-2 3 3" /></Icon>
+          <span>100%</span>
         </button>
         <span className="sep" />
         <button
